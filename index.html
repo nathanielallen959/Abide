@@ -102,6 +102,27 @@ textarea.field{min-height:112px;resize:vertical;line-height:1.5}
 
 <section class="page" id="practice">
  <div class="greeting"><div class="eyebrow">TIME TO REMEMBER</div><h2>Practice with purpose.</h2><p class="sub">Choose a passage, then recall it in the way that helps you learn.</p></div>
+ <div id="transitionEntry" class="card">
+  <h3>Transition drills</h3>
+  <p class="small">Recall the next words where two saved passages meet.</p>
+  <label for="transitionChapter">Chapter</label>
+  <select id="transitionChapter" class="field"></select>
+  <button class="btn" style="margin-top:10px" onclick="startTransitions()">Start drill</button>
+  <p id="transitionHelp" class="small"></p>
+ </div>
+ <div id="transitionDrill" class="card hidden">
+  <button class="text-btn" onclick="closeTransitions()">← Practice</button>
+  <h3 id="transitionPosition"></h3>
+  <div id="transitionRef" class="ref"></div>
+  <p id="transitionPrompt" class="verse"></p>
+  <p class="small">Say the opening words of the next passage.</p>
+  <p id="transitionAnswer" class="verse" aria-live="polite"></p>
+  <div class="actions">
+   <button class="btn outline" id="transitionReveal" onclick="revealTransition()">Reveal</button>
+   <button class="btn outline" id="transitionPrevious" onclick="moveTransition(-1)">Previous</button>
+   <button class="btn" onclick="moveTransition(1)">Next</button>
+  </div>
+ </div>
  <div id="practiceChoose"></div>
  <div id="practiceActive" class="hidden">
   <div class="row"><button class="text-btn back-button" onclick="back()">← Back</button><span class="pill" id="modePill">RECITE</span></div>
@@ -122,9 +143,20 @@ textarea.field{min-height:112px;resize:vertical;line-height:1.5}
 </section>
 
 <section class="page" id="friends">
- <div class="greeting"><div class="eyebrow">GROW TOGETHER</div><h2>Memorize together.</h2><p class="sub">A simple place to plan a shared Scripture challenge with friends.</p></div>
- <div class="card"><div class="eyebrow">YOUR PRIVATE CIRCLE</div><h3 style="font:500 22px Georgia,serif;margin:8px 0">A few friends. One shared goal.</h3><p class="sub">This first version keeps everything on this device. Friend accounts and syncing can be added in a later version.</p><label>Challenge name</label><input id="challengeName" class="field" placeholder="e.g. James, chapter by chapter"><label>Passage or goal</label><input id="challengeGoal" class="field" placeholder="e.g. James 1:1–12"><button class="btn" style="margin-top:12px" onclick="saveChallenge()">Save challenge idea</button><div id="challengeSaved" class="small" style="margin-top:10px"></div></div>
- <div class="notice">For friends to use Abide on their own phones and share progress, we'll eventually add private sign-in and cloud sync. This prototype is currently local to this browser.</div>
+ <div class="greeting"><h2>Practice plans</h2><p class="sub">Share daily Scripture assignments. Each person checks off days on their own device.</p></div>
+ <div class="card hidden" id="planInvite">
+  <h3 id="inviteName"></h3><p id="inviteSummary" class="small"></p>
+  <div class="actions"><button class="btn" onclick="joinPlan()">Join plan</button><button class="text-btn" onclick="dismissInvite()">Dismiss</button></div>
+ </div>
+ <div id="savedPlans"></div>
+ <form class="card" id="planForm">
+  <h3>Create a plan</h3>
+  <label for="planName">Plan name</label><input id="planName" class="field" maxlength="80" required placeholder="James in two weeks">
+  <label for="planSchedule">Daily assignments</label>
+  <textarea id="planSchedule" class="field" maxlength="2400" required aria-describedby="planHelp" placeholder="James 1:17–18&#10;James 1:19–20 | James 1:18 → 19"></textarea>
+  <p id="planHelp" class="small">Enter one passage reference per line. To add a transition, use a vertical bar and the drill reference, like James 1:19–20 | James 1:18 → 19.</p>
+  <button class="btn" type="submit">Save plan</button>
+ </form>
 </section>
 </div>
 
@@ -158,7 +190,7 @@ textarea.field{min-height:112px;resize:vertical;line-height:1.5}
 </div></div>
 <div class="toast" id="toast"></div>
 <script>
-const KEY='abide_passages_v1', CHKEY='abide_challenge_v1', FREEZE_KEY='abide_streak_freeze_v1', GROUP_KEY='abide_passage_groups_v1';
+const KEY='abide_passages_v1', FREEZE_KEY='abide_streak_freeze_v1', GROUP_KEY='abide_passage_groups_v1';
 function readJSON(key,fallback){try{const value=JSON.parse(localStorage.getItem(key));return value??fallback}catch{return fallback}}
 let passages=readJSON(KEY,[]); if(!Array.isArray(passages))passages=[];
 let current=null, mode='recite', recognition=null, listening=false, practiceMarked=false, practiceClock=null;
@@ -182,6 +214,7 @@ function showRoute(next){
  closeMenus();
  stopSpeech();
  current=null;
+ $('transitionDrill').classList.add('hidden');
  currentFolderId=next.folderId;
  document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===next.page));
  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===next.page));
@@ -323,6 +356,7 @@ function render(){ $('countStat').textContent=passages.length;$('reviewStat').te
  $('homePassages').innerHTML=cards||'<div class="card empty">Your library is waiting. Add a passage to begin.</div>';
  renderLibrary();
  renderPracticeChoose();
+ renderPlans();
 }
 function renderLibrary(){if(currentFolderId&&!passageGroups.some(g=>g.id===currentFolderId))currentFolderId=null;$('folderBack').classList.toggle('hidden',!currentFolderId);const trail=folderTrail(currentFolderId),depth=trail.length;
  $('folderToolbar').classList.toggle('hidden',depth>=2);
@@ -331,9 +365,9 @@ function renderLibrary(){if(currentFolderId&&!passageGroups.some(g=>g.id===curre
  $('libraryAddBtn').classList.toggle('hidden',depth!==2);
  $('libraryContext').textContent=depth===0?'Open a book to see its chapters.':depth===1?'Open a chapter to add passages.':'';
  $('libraryBreadcrumb').innerHTML=`<button onclick="openFolder('')">Library</button>${trail.map((folder,index)=>`<span aria-hidden="true">›</span><button onclick="openFolder('${esc(folder.id)}')" ${index===trail.length-1?'aria-current="page"':''}>${esc(folder.name)}</button>`).join('')}`;const children=passageGroups.filter(g=>(g.parentId||null)===(currentFolderId||null));const items=passages.filter(p=>(p.folderId||'')===(currentFolderId||''));const folderCards=children.map(folder=>{const verses=passages.filter(p=>p.folderId===folder.id).length,subfolders=passageGroups.filter(g=>g.parentId===folder.id).length,summary=[subfolders?`${subfolders} ${subfolders===1?'folder':'folders'}`:'',verses?`${verses} ${verses===1?'passage':'passages'}`:''].filter(Boolean).join(' · ')||'Empty folder';return `<div class="folder-row"><button class="folder-card" data-folder-id="${esc(folder.id)}" onclick="openFolder(this.dataset.folderId)"><strong>▰ ${esc(folder.name)}</strong><span>${summary}</span></button><details class="item-menu"><summary aria-label="Options for ${esc(folder.name)} folder">⋯</summary><div class="item-menu-actions"><button data-folder-id="${esc(folder.id)}" onclick="renameFolder(this.dataset.folderId)">Rename</button><button class="danger" data-folder-id="${esc(folder.id)}" onclick="deleteFolder(this.dataset.folderId)">Delete</button></div></details></div>`}).join('');const passageCards=items.map(p=>`<div class="passage"><div class="row"><span class="ref">${esc(passageReference(p))}</span><details class="item-menu"><summary aria-label="Options for ${esc(p.ref)}">⋯</summary><div class="item-menu-actions"><button onclick="openAdd(${p.id},true)">Rename</button><button onclick="openAdd(${p.id})">Edit passage</button><button class="danger" onclick="removePassage(${p.id})">Delete</button></div></details></div>${passageSubtitle(p)?`<h4>${esc(passageSubtitle(p))}</h4>`:''}${p.text?.trim()?`<p>${esc(p.text)}</p>`:''}<div class="row"><span class="small">${p.reviews||0} practice sessions</span>${passageAction(p,'btn','Practice')}</div></div>`).join('');const unfiledHeading=!currentFolderId&&items.length?'<div class="group-title">Unfiled passages</div>':'';const content=`${folderCards?`<div class="folder-grid">${folderCards}</div>`:''}${unfiledHeading}${passageCards}`;$('libraryList').innerHTML=content||`<div class="card empty">${currentFolderId?'This folder is empty.':'Add a book folder to get started.'}</div>`}
-function renderPracticeChoose(){if(!current){$('practiceChoose').classList.remove('hidden');$('practiceActive').classList.add('hidden')}$('practiceChoose').innerHTML=passages.map(p=>`<div class="passage"><div class="ref">${esc(passageReference(p))}</div>${passageSubtitle(p)?`<h4>${esc(passageSubtitle(p))}</h4>`:''}${p.text?.trim()?`<p>${esc(p.text)}</p>`:''}${passageAction(p,'btn','Choose passage →')}</div>`).join('')||'<div class="card empty">Add a passage in your library first, then it will appear here.</div>'}
+function renderPracticeChoose(){renderTransitionPicker();if(!current&&$('transitionDrill').classList.contains('hidden')){$('practiceChoose').classList.remove('hidden');$('practiceActive').classList.add('hidden')}$('practiceChoose').innerHTML=passages.map(p=>`<div class="passage"><div class="ref">${esc(passageReference(p))}</div>${passageSubtitle(p)?`<h4>${esc(passageSubtitle(p))}</h4>`:''}${p.text?.trim()?`<p>${esc(p.text)}</p>`:''}${passageAction(p,'btn','Choose passage →')}</div>`).join('')||'<div class="card empty">Add a passage in your library first, then it will appear here.</div>'}
 function startPractice(id){go('practice',currentFolderId,id)}
-function showPractice(id){current=passages.find(p=>p.id===id);if(!current?.text?.trim()){current=null;renderPracticeChoose();return}practiceMarked=false;passageWordDisplay=(String(current.text).match(/[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)*/gu)||[]);passageWordTargets=passageWordDisplay.map(normalize);speechMatched=passageWordTargets.map(()=>false);typedWordMatched=passageWordTargets.map(()=>false);speechCursor=0;speechSessionProcessed=0;$('practiceChoose').classList.add('hidden');$('practiceActive').classList.remove('hidden');$('practiceRef').textContent=passageReference(current);$('practiceTitle').textContent=passageSubtitle(current);$('practiceTitle').classList.toggle('hidden',!passageSubtitle(current));$('practiceText').textContent=current.text;$('hiddenVerse').textContent=current.text;$('wordFeedback').textContent='Words will appear here as you say them in order.';$('typedResult').textContent='';$('speechResult').textContent='Say the next word in the passage to continue.';$('revealBtn').textContent='Hide passage';$('hiddenVerse').classList.remove('hidden');renderTypedWords();setMode('recite')}
+function showPractice(id){$('transitionEntry').classList.add('hidden');current=passages.find(p=>p.id===id);if(!current?.text?.trim()){current=null;renderPracticeChoose();return}practiceMarked=false;passageWordDisplay=(String(current.text).match(/[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)*/gu)||[]);passageWordTargets=passageWordDisplay.map(normalize);speechMatched=passageWordTargets.map(()=>false);typedWordMatched=passageWordTargets.map(()=>false);speechCursor=0;speechSessionProcessed=0;$('practiceChoose').classList.add('hidden');$('practiceActive').classList.remove('hidden');$('practiceRef').textContent=passageReference(current);$('practiceTitle').textContent=passageSubtitle(current);$('practiceTitle').classList.toggle('hidden',!passageSubtitle(current));$('practiceText').textContent=current.text;$('hiddenVerse').textContent=current.text;$('wordFeedback').textContent='Words will appear here as you say them in order.';$('typedResult').textContent='';$('speechResult').textContent='Say the next word in the passage to continue.';$('revealBtn').textContent='Hide passage';$('hiddenVerse').classList.remove('hidden');renderTypedWords();setMode('recite')}
 function setMode(m){mode=m;stopSpeech();$('reciteMode').classList.toggle('hidden',m!=='recite');$('typeMode').classList.toggle('hidden',m!=='type');$('hideMode').classList.toggle('hidden',m!=='hide');$('practiceText').classList.add('hidden');$('modePill').textContent=m==='recite'?'SPEAK IT':m==='type'?'TYPE IT':'RECALL IT';if(m==='type')renderTypedWords()}
 function revealToggle(){const v=$('hiddenVerse');v.classList.toggle('hidden');$('revealBtn').textContent=v.classList.contains('hidden')?'Show passage':'Hide passage'}
 function normalize(s){return String(s||'').toLowerCase().replace(/\u2019/g,"'").replace(/[^\p{L}\p{N}\s']/gu,' ').replace(/\s+/g,' ').trim()}
@@ -363,10 +397,216 @@ function toggleSpeech(){if(listening){stopSpeech();return}const SR=window.Speech
  try{recognition.start();listening=true;speechHintTimer=setInterval(updateTimedSpeechHint,200);$('micBtn').textContent='Stop listening';$('speechStatus').textContent='Listening. Say each word in order. Pause for three seconds to see a first-letter hint.'}catch(e){$('speechStatus').textContent='Could not start speech recognition. Please try again.'}
 }
 function stopSpeech(){if(recognition){recognition.onresult=null;recognition.onend=null;recognition.onerror=null;try{recognition.stop()}catch(e){}recognition=null}if(speechHintTimer){clearInterval(speechHintTimer);speechHintTimer=null}listening=false;if($('micBtn'))$('micBtn').textContent='Start listening'}
-function saveChallenge(){const n=$('challengeName').value.trim(),g=$('challengeGoal').value.trim();if(!n&&!g){toast('Add a challenge name or goal.');return}localStorage.setItem(CHKEY,JSON.stringify({n,g}));$('challengeSaved').textContent='Saved on this device: '+[n,g].filter(Boolean).join(' · ');toast('Challenge idea saved.')}
-const d=new Date();$('todayLabel').textContent=d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}).toUpperCase();
-const ch=JSON.parse(localStorage.getItem(CHKEY)||'null');if(ch){$('challengeName').value=ch.n||'';$('challengeGoal').value=ch.g||'';$('challengeSaved').textContent='Saved on this device: '+[ch.n,ch.g].filter(Boolean).join(' · ')}
+const PLAN_KEY='abide_practice_plans_v1';
+const oldChallenge=readJSON('abide_challenge_v1',null);
+let savedPlans=readJSON(PLAN_KEY,[]);
+let planInvite=null, activeTransitions=[], transitionIndex=0;
+
+function verseReference(value){
+ const match=value.trim().match(/^(.+?)\s+(\d+)\s*:\s*(\d+)(?:\s*[-–—]\s*(\d+))?$/);
+ if(!match)return null;
+ const first=Number(match[3]), last=Number(match[4]||match[3]);
+ if(!first||last<first||!Number(match[2]))return null;
+ const book=match[1].trim().replace(/\s+/g,' ');
+ return {chapter:book+' '+Number(match[2]),first,last};
+}
+
+function chapterTransitions(){
+ const chapters=new Map();
+ for(const passage of passages){
+  const ref=verseReference(passage.ref);
+  if(!ref||!passage.text?.trim())continue;
+  const key=ref.chapter.toLowerCase()+'|'+(passage.translation||'');
+  if(!chapters.has(key))chapters.set(key,{label:[ref.chapter,passage.translation].filter(Boolean).join(' · '),verses:[]});
+  chapters.get(key).verses.push({ref,passage});
+ }
+ const groups=[];
+ for(const [key,chapter] of chapters){
+  const sorted=chapter.verses.sort((a,b)=>a.ref.first-b.ref.first||a.ref.last-b.ref.last);
+  const byStart=new Map();
+  for(const verse of sorted)if(!byStart.has(verse.ref.first))byStart.set(verse.ref.first,verse);
+  const pairs=new Map();
+  for(const from of sorted){
+   const to=byStart.get(from.ref.last+1);
+   if(to)pairs.set(from.ref.last,{from,to});
+  }
+  if(pairs.size)groups.push({key,label:chapter.label,pairs:[...pairs.values()].sort((a,b)=>a.from.ref.last-b.from.ref.last)});
+ }
+ return groups;
+}
+
+function renderTransitionPicker(){
+ const picker=$('transitionChapter');
+ const old=picker.value;
+ const groups=chapterTransitions();
+ picker.replaceChildren(...groups.map(group=>new Option(group.label,group.key)));
+ if(groups.some(group=>group.key===old))picker.value=old;
+ picker.disabled=!groups.length;
+ $('transitionHelp').textContent=groups.length?'':'Save two consecutive passages with verse text to start.';
+ $('transitionEntry').classList.toggle('hidden',!!current||!$('transitionDrill').classList.contains('hidden'));
+}
+
+function startTransitions(){
+ const group=chapterTransitions().find(item=>item.key===$('transitionChapter').value);
+ if(!group){toast('Save two consecutive passages with verse text first.');return}
+ openTransitions(group.pairs);
+}
+
+function openTransitions(pairs){
+ go('practice',currentFolderId);
+ activeTransitions=pairs;
+ transitionIndex=0;
+ $('transitionDrill').classList.remove('hidden');
+ $('transitionEntry').classList.add('hidden');
+ $('practiceChoose').classList.add('hidden');
+ renderTransition();
+}
+
+function closeTransitions(){
+ $('transitionDrill').classList.add('hidden');
+ renderPracticeChoose();
+}
+
+function renderTransition(){
+ const {from,to}=activeTransitions[transitionIndex];
+ $('transitionPosition').textContent='Transition '+(transitionIndex+1)+' of '+activeTransitions.length;
+ $('transitionRef').textContent=from.ref.chapter+':'+from.ref.last+' → '+to.ref.first;
+ $('transitionPrompt').textContent='… '+from.passage.text.trim().split(/\s+/).slice(-7).join(' ');
+ $('transitionAnswer').textContent='';
+ $('transitionReveal').disabled=false;
+ $('transitionPrevious').disabled=transitionIndex===0;
+}
+
+function revealTransition(){
+ const {to}=activeTransitions[transitionIndex];
+ $('transitionAnswer').textContent=to.passage.text.trim().split(/\s+/).slice(0,8).join(' ');
+ $('transitionReveal').disabled=true;
+}
+
+function moveTransition(offset){
+ transitionIndex+=offset;
+ if(transitionIndex>=activeTransitions.length){closeTransitions();toast('Transition drill complete.');return}
+ renderTransition();
+}
+
+function validPlan(plan){
+ return plan&&typeof plan.id==='string'&&/^[a-f0-9-]{36}$/.test(plan.id)
+  &&typeof plan.name==='string'&&plan.name.trim()&&plan.name.length<=80
+  &&Array.isArray(plan.days)&&plan.days.length>0&&plan.days.length<=30
+  &&plan.days.every(day=>day&&typeof day.ref==='string'&&day.ref.trim()&&day.ref.length<=80
+   &&typeof day.drill==='string'&&day.drill.length<=80&&(!day.drill||parseDrill(day.drill)));
+}
+
+function parseDrill(value){
+ const match=value.match(/^(.+?)\s*(?:→|->)\s*(\d+)$/);
+ const from=match&&verseReference(match[1]);
+ return from&&Number(match[2])===from.last+1?from:null;
+}
+
+function persistPlans(){
+ localStorage.setItem(PLAN_KEY,JSON.stringify(savedPlans));
+ renderPlans();
+}
+
+function renderPlans(){
+ $('savedPlans').innerHTML=savedPlans.map(({plan,done},index)=>{
+  const rows=plan.days.map((day,dayIndex)=>`<div class="passage">
+   <label><input type="checkbox" ${done.includes(dayIndex)?'checked':''} onchange="setPlanDay(${index},${dayIndex},this.checked)"> Day ${dayIndex+1} · ${esc(day.ref)}</label>
+   <div class="actions"><button class="text-btn" onclick="practicePlanDay(${index},${dayIndex})">Practice passage</button>
+   ${day.drill?`<button class="text-btn" onclick="practicePlanDrill(${index},${dayIndex})">Drill ${esc(day.drill)}</button>`:''}</div>
+  </div>`).join('');
+  return `<details class="card" open><summary><strong>${esc(plan.name)}</strong> · ${done.length}/${plan.days.length} days</summary>
+   <button class="text-btn" onclick="copyPlan(${index})">Copy share link</button>${rows}</details>`;
+ }).join('');
+}
+
+function setPlanDay(planIndex,dayIndex,checked){
+ const entry=savedPlans[planIndex];
+ entry.done=entry.done.filter(index=>index!==dayIndex);
+ if(checked)entry.done.push(dayIndex);
+ persistPlans();
+}
+
+function practicePlanDay(planIndex,dayIndex){
+ const day=savedPlans[planIndex].plan.days[dayIndex];
+ const wanted=verseReference(day.ref);
+ const canonical=value=>value.trim().toLowerCase().replace(/[–—]/g,'-');
+ const matches=passages.filter(p=>{
+  const ref=verseReference(p.ref);
+  return wanted&&ref?canonical(wanted.chapter)===canonical(ref.chapter)&&wanted.first===ref.first&&wanted.last===ref.last:canonical(day.ref)===canonical(p.ref);
+ });
+ const ready=matches.find(p=>p.text?.trim());
+ if(ready){startPractice(ready.id);return}
+ if(matches.length){openAdd(matches[0].id);return}
+ go('library',null);
+ toast('Open the chapter folder and add '+day.ref+' to practice.');
+}
+
+function practicePlanDrill(planIndex,dayIndex){
+ const wanted=parseDrill(savedPlans[planIndex].plan.days[dayIndex].drill);
+ const pair=chapterTransitions().filter(group=>group.key.split('|')[0]===wanted.chapter.toLowerCase())
+  .flatMap(group=>group.pairs).find(item=>item.from.ref.last===wanted.last);
+ if(pair){openTransitions([pair]);return}
+ toast('Add verse text for both sides of this transition in the same translation.');
+}
+
+async function copyPlan(index){
+ const url=new URL(location.pathname,location.origin);
+ url.hash=new URLSearchParams({plan:JSON.stringify(savedPlans[index].plan)}).toString();
+ try{await navigator.clipboard.writeText(url.href);toast('Plan link copied.')}
+ catch{window.prompt('Copy this plan link',url.href)}
+}
+
+function dismissInvite(){
+ planInvite=null;
+ $('planInvite').classList.add('hidden');
+ history.replaceState(history.state,'',location.pathname+location.search);
+}
+
+function joinPlan(){
+ if(!planInvite)return;
+ if(!savedPlans.some(entry=>entry.plan.id===planInvite.id)){
+  savedPlans.unshift({plan:planInvite,done:[]});
+  persistPlans();
+ }
+ dismissInvite();
+ toast('Plan saved on this device.');
+}
+
+function showPlanInvite(){
+ const encoded=new URLSearchParams(location.hash.slice(1)).get('plan');
+ if(!encoded)return;
+ go('friends',null);
+ try{if(encoded.length<=6000)planInvite=JSON.parse(encoded)}catch{}
+ if(!validPlan(planInvite)){dismissInvite();toast('This plan link could not be opened.');return}
+ $('inviteName').textContent=planInvite.name;
+ $('inviteSummary').textContent=planInvite.days.length+' daily assignments';
+ $('planInvite').classList.remove('hidden');
+}
+
+$('planForm').addEventListener('submit',event=>{
+ event.preventDefault();
+ const days=$('planSchedule').value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{
+  const [ref,drill='',...extra]=line.split('|').map(part=>part.trim());
+  return {ref,drill:extra.length?'invalid':drill};
+ });
+ const plan={id:crypto.randomUUID(),name:$('planName').value.trim(),days};
+ if(!validPlan(plan)){toast('Use 1–30 days and check the transition references.');return}
+ savedPlans.unshift({plan,done:[]});
+ persistPlans();
+ event.currentTarget.reset();
+ toast('Plan saved. Copy the link to share it.');
+});
+
+if(oldChallenge){
+ $('planName').value=oldChallenge.n||'';
+ $('planSchedule').value=oldChallenge.g||'';
+}
+const d=new Date();
+$('todayLabel').textContent=d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}).toUpperCase();
 render();
+showPlanInvite();
+window.addEventListener('hashchange',showPlanInvite);
 startPracticeClock();document.addEventListener('visibilitychange',tickPracticeTime);
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>
