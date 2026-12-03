@@ -19,7 +19,7 @@
  --line:#dedbce;--white:#fffefa;--shadow:0 12px 32px rgba(62,70,47,.08)
 }
 *{box-sizing:border-box} body{margin:0;background:var(--paper);color:var(--ink);font-family:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-button,input,textarea{font:inherit} button{cursor:pointer}
+button,input,textarea,select{font:inherit} button{cursor:pointer}
 .app{max-width:520px;min-height:100vh;margin:auto;padding:env(safe-area-inset-top) 18px calc(92px + env(safe-area-inset-bottom));}
 header{display:flex;align-items:center;justify-content:space-between;padding:22px 2px 18px}
 .brand{display:flex;align-items:center;gap:10px}.mark{width:36px;height:36px;border-radius:13px;background:var(--olive);color:#fff;display:grid;place-items:center;font-family:Georgia,serif;font-size:23px}
@@ -97,7 +97,7 @@ textarea.field{min-height:112px;resize:vertical;line-height:1.5}
  <button id="folderBack" class="text-btn back-button hidden" onclick="back()">← Back</button>
  <div id="libraryBreadcrumb" class="breadcrumbs"></div>
  <div id="libraryList"></div>
- <div class="notice">Abide does not include copyrighted ESV text. Add passages using text you have permission to use, or enter your own reference and paste the passage from your Bible app.</div>
+ <div class="notice">Save passages by reference and translation. Paste verse text from your Bible app whenever you’re ready to practice.</div>
 </section>
 
 <section class="page" id="practice">
@@ -137,10 +137,23 @@ textarea.field{min-height:112px;resize:vertical;line-height:1.5}
 
 <div class="modal" id="addModal" onclick="if(event.target===this)closeAdd()"><div class="sheet">
  <div class="row"><h3 id="passageFormTitle">Add a passage</h3><button class="text-btn" onclick="closeAdd()">Close ✕</button></div>
- <label>Passage reference</label><input id="newRef" class="field" placeholder="e.g. James 1:2–4">
- <label>Short title (optional)</label><input id="newTitle" class="field" placeholder="e.g. Joy in trials">
- <label>Passage text</label><textarea id="newText" class="field" placeholder="Paste or type your passage here…"></textarea>
- <p class="small">Use text you have permission to store. Abide does not fetch or reproduce ESV text automatically.</p>
+ <label for="newRef">Passage reference</label><input id="newRef" class="field" placeholder="e.g. James 1:2–4">
+ <label for="newTranslation">Translation</label><select id="newTranslation" class="field">
+  <option value="">Unspecified</option>
+  <option value="ESV">ESV — English Standard Version</option>
+  <option value="NIV">NIV — New International Version</option>
+  <option value="KJV">KJV — King James Version</option>
+  <option value="NKJV">NKJV — New King James Version</option>
+  <option value="NLT">NLT — New Living Translation</option>
+  <option value="NASB">NASB — New American Standard Bible</option>
+  <option value="CSB">CSB — Christian Standard Bible</option>
+  <option value="NET">NET — New English Translation</option>
+  <option value="NRSVue">NRSVue — New Revised Standard Version Updated Edition</option>
+  <option value="WEB">WEB — World English Bible</option>
+ </select>
+ <label for="newTitle">Short title (optional)</label><input id="newTitle" class="field" placeholder="e.g. Joy in trials">
+ <label for="newText">Passage text (optional)</label><textarea id="newText" class="field" aria-describedby="passageTextHelp" placeholder="Paste or type your passage here…"></textarea>
+ <p class="small" id="passageTextHelp">You can save the reference now and paste the verse text later to practice it.</p>
  <button class="btn" style="width:100%;margin-top:10px" id="savePassageBtn" onclick="addPassage()">Save to library</button>
 </div></div>
 <div class="toast" id="toast"></div>
@@ -229,9 +242,11 @@ function openAdd(id=null,renameOnly=false){
  $('passageFormTitle').textContent=renameOnly?'Rename passage':passage?'Edit passage':'Add a passage';
  $('savePassageBtn').textContent=passage?'Save changes':'Save to library';
  $('newRef').value=passage?.ref??'';
+ $('newTranslation').value=passage?(passage.translation??''):'ESV';
  $('newTitle').value=passage?passageSubtitle(passage):'';
+ $('passageTextHelp').classList.toggle('hidden',renameOnly);
  $('newText').value=passage?.text??'';
- for(const fieldId of ['newRef','newText']){
+ for(const fieldId of ['newRef','newTranslation','newText']){
   const field=$(fieldId);
   field.classList.toggle('hidden',renameOnly);
   field.previousElementSibling.classList.toggle('hidden',renameOnly);
@@ -275,11 +290,36 @@ function renameFolder(id){
 }
 function folderTrail(id){const trail=[];let folder=passageGroups.find(item=>item.id===id);while(folder){trail.unshift(folder);folder=passageGroups.find(item=>item.id===folder.parentId)}return trail}
 function deleteFolder(id){closeMenus();const folder=passageGroups.find(item=>item.id===id);if(!folder)return;const descendants=new Set([id]);let changed=true;while(changed){changed=false;passageGroups.forEach(item=>{if(descendants.has(item.parentId)&&!descendants.has(item.id)){descendants.add(item.id);changed=true}})}const parentId=folder.parentId||'';const destination=parentId?folderTrail(parentId).map(item=>item.name).join(' / '):'your main library';if(!confirm(`Delete “${folder.name}” and all folders inside it? Any passages will be kept in ${destination}.`))return;passages.forEach(p=>{if(descendants.has(p.folderId))p.folderId=parentId});passageGroups=passageGroups.filter(item=>!descendants.has(item.id));if(currentFolderId&&descendants.has(currentFolderId))currentFolderId=parentId||null;localStorage.setItem(GROUP_KEY,JSON.stringify(passageGroups));localStorage.setItem(KEY,JSON.stringify(passages));render();toast(`Folder deleted. Passages kept in ${destination}.`)}
-function addPassage(){const ref=$('newRef').value.trim(),text=$('newText').value.trim();const passage=passages.find(item=>item.id===editPassageId);if(!passage&&folderTrail(currentFolderId).length!==2){toast('Open a chapter folder to add a passage.');return}if(!ref||!text){toast('Add a reference and passage text first.');return}const title=$('newTitle').value.trim();if(passage)Object.assign(passage,{ref,title,text});else passages.unshift({id:Date.now(),ref,title,text,created:Date.now(),reviews:0,folderId:currentFolderId});['newRef','newTitle','newText'].forEach(x=>$(x).value='');closeAdd();persist();toast(passage?'Passage updated.':'Passage added to this folder.')}
+function addPassage(){
+ const ref=$('newRef').value.trim();
+ const title=$('newTitle').value.trim();
+ const text=$('newText').value.trim();
+ const translation=$('newTranslation').value;
+ const passage=passages.find(item=>item.id===editPassageId);
+ if(!passage&&folderTrail(currentFolderId).length!==2){toast('Open a chapter folder to add a passage.');return}
+ if(!ref){toast('Add a passage reference first.');return}
+ const fields={ref,title,translation,text};
+ if(passage)Object.assign(passage,fields);
+ else passages.unshift({id:Date.now(),...fields,created:Date.now(),reviews:0,folderId:currentFolderId});
+ closeAdd();
+ persist();
+ toast(passage?'Passage updated.':'Passage added to this folder.');
+}
 function removePassage(id){closeMenus();if(!confirm('Remove this passage from your library?'))return;passages=passages.filter(p=>p.id!==id);if(current&&current.id===id){stopSpeech();current=null}persist()}
-function passageSubtitle(passage){return passage.title&&passage.title!==passage.ref?passage.title:''}
-function render(){ $('countStat').textContent=passages.length;$('reviewStat').textContent=passages.filter(p=>(p.reviews||0)<3).length;$('streakStat').textContent=localStorage.getItem('abide_streak')||'0';renderFreeze();
- const cards=passages.slice(0,2).map(p=>`<div class="passage"><div class="row"><span class="ref">${esc(p.ref)}</span><span class="pill">IN PROGRESS</span></div>${passageSubtitle(p)?`<h4>${esc(passageSubtitle(p))}</h4>`:''}<p>${esc(p.text)}</p><button class="text-btn" onclick="startPractice(${p.id})">Practice passage →</button></div>`).join('');
+function passageSubtitle(passage){
+ const title=passage.title?.trim()??'';
+ return title.toLowerCase()===passage.ref.trim().toLowerCase()?'':title;
+}
+function passageReference(passage){
+ return [passage.ref,passage.translation].filter(Boolean).join(' · ');
+}
+function passageAction(passage,style,label){
+ return passage.text?.trim()
+  ? `<button class="${style}" onclick="startPractice(${passage.id})">${label}</button>`
+  : `<button class="${style}" onclick="openAdd(${passage.id})">Add verse text</button>`;
+}
+function render(){ $('countStat').textContent=passages.length;$('reviewStat').textContent=passages.filter(p=>p.text?.trim()&&(p.reviews||0)<3).length;$('streakStat').textContent=localStorage.getItem('abide_streak')||'0';renderFreeze();
+ const cards=passages.slice(0,2).map(p=>`<div class="passage"><div class="row"><span class="ref">${esc(passageReference(p))}</span>${p.text?.trim()?'<span class="pill">IN PROGRESS</span>':''}</div>${passageSubtitle(p)?`<h4>${esc(passageSubtitle(p))}</h4>`:''}${p.text?.trim()?`<p>${esc(p.text)}</p>`:''}${passageAction(p,'text-btn','Practice passage →')}</div>`).join('');
  $('homePassages').innerHTML=cards||'<div class="card empty">Your library is waiting. Add a passage to begin.</div>';
  renderLibrary();
  renderPracticeChoose();
@@ -290,10 +330,10 @@ function renderLibrary(){if(currentFolderId&&!passageGroups.some(g=>g.id===curre
  $('addFolderBtn').setAttribute('aria-label',depth===0?'Add book folder':'Add chapter folder');
  $('libraryAddBtn').classList.toggle('hidden',depth!==2);
  $('libraryContext').textContent=depth===0?'Open a book to see its chapters.':depth===1?'Open a chapter to add passages.':'';
- $('libraryBreadcrumb').innerHTML=`<button onclick="openFolder('')">Library</button>${trail.map((folder,index)=>`<span aria-hidden="true">›</span><button onclick="openFolder('${esc(folder.id)}')" ${index===trail.length-1?'aria-current="page"':''}>${esc(folder.name)}</button>`).join('')}`;const children=passageGroups.filter(g=>(g.parentId||null)===(currentFolderId||null));const items=passages.filter(p=>(p.folderId||'')===(currentFolderId||''));const folderCards=children.map(folder=>{const verses=passages.filter(p=>p.folderId===folder.id).length,subfolders=passageGroups.filter(g=>g.parentId===folder.id).length,summary=[subfolders?`${subfolders} ${subfolders===1?'folder':'folders'}`:'',verses?`${verses} ${verses===1?'passage':'passages'}`:''].filter(Boolean).join(' · ')||'Empty folder';return `<div class="folder-row"><button class="folder-card" data-folder-id="${esc(folder.id)}" onclick="openFolder(this.dataset.folderId)"><strong>▰ ${esc(folder.name)}</strong><span>${summary}</span></button><details class="item-menu"><summary aria-label="Options for ${esc(folder.name)} folder">⋯</summary><div class="item-menu-actions"><button data-folder-id="${esc(folder.id)}" onclick="renameFolder(this.dataset.folderId)">Rename</button><button class="danger" data-folder-id="${esc(folder.id)}" onclick="deleteFolder(this.dataset.folderId)">Delete</button></div></details></div>`}).join('');const passageCards=items.map(p=>`<div class="passage"><div class="row"><span class="ref">${esc(p.ref)}</span><details class="item-menu"><summary aria-label="Options for ${esc(p.ref)}">⋯</summary><div class="item-menu-actions"><button onclick="openAdd(${p.id},true)">Rename</button><button onclick="openAdd(${p.id})">Edit passage</button><button class="danger" onclick="removePassage(${p.id})">Delete</button></div></details></div>${passageSubtitle(p)?`<h4>${esc(passageSubtitle(p))}</h4>`:''}<p>${esc(p.text)}</p><div class="row"><span class="small">${p.reviews||0} practice sessions</span><button class="btn" onclick="startPractice(${p.id})">Practice</button></div></div>`).join('');const unfiledHeading=!currentFolderId&&items.length?'<div class="group-title">Unfiled passages</div>':'';const content=`${folderCards?`<div class="folder-grid">${folderCards}</div>`:''}${unfiledHeading}${passageCards}`;$('libraryList').innerHTML=content||`<div class="card empty">${currentFolderId?'This folder is empty.':'Add a book folder to get started.'}</div>`}
-function renderPracticeChoose(){if(!current){$('practiceChoose').classList.remove('hidden');$('practiceActive').classList.add('hidden')}$('practiceChoose').innerHTML=passages.map(p=>`<div class="passage"><div class="ref">${esc(p.ref)}</div>${passageSubtitle(p)?`<h4>${esc(passageSubtitle(p))}</h4>`:''}<p>${esc(p.text)}</p><button class="btn" onclick="startPractice(${p.id})">Choose passage →</button></div>`).join('')||'<div class="card empty">Add a passage in your library first, then it will appear here.</div>'}
+ $('libraryBreadcrumb').innerHTML=`<button onclick="openFolder('')">Library</button>${trail.map((folder,index)=>`<span aria-hidden="true">›</span><button onclick="openFolder('${esc(folder.id)}')" ${index===trail.length-1?'aria-current="page"':''}>${esc(folder.name)}</button>`).join('')}`;const children=passageGroups.filter(g=>(g.parentId||null)===(currentFolderId||null));const items=passages.filter(p=>(p.folderId||'')===(currentFolderId||''));const folderCards=children.map(folder=>{const verses=passages.filter(p=>p.folderId===folder.id).length,subfolders=passageGroups.filter(g=>g.parentId===folder.id).length,summary=[subfolders?`${subfolders} ${subfolders===1?'folder':'folders'}`:'',verses?`${verses} ${verses===1?'passage':'passages'}`:''].filter(Boolean).join(' · ')||'Empty folder';return `<div class="folder-row"><button class="folder-card" data-folder-id="${esc(folder.id)}" onclick="openFolder(this.dataset.folderId)"><strong>▰ ${esc(folder.name)}</strong><span>${summary}</span></button><details class="item-menu"><summary aria-label="Options for ${esc(folder.name)} folder">⋯</summary><div class="item-menu-actions"><button data-folder-id="${esc(folder.id)}" onclick="renameFolder(this.dataset.folderId)">Rename</button><button class="danger" data-folder-id="${esc(folder.id)}" onclick="deleteFolder(this.dataset.folderId)">Delete</button></div></details></div>`}).join('');const passageCards=items.map(p=>`<div class="passage"><div class="row"><span class="ref">${esc(passageReference(p))}</span><details class="item-menu"><summary aria-label="Options for ${esc(p.ref)}">⋯</summary><div class="item-menu-actions"><button onclick="openAdd(${p.id},true)">Rename</button><button onclick="openAdd(${p.id})">Edit passage</button><button class="danger" onclick="removePassage(${p.id})">Delete</button></div></details></div>${passageSubtitle(p)?`<h4>${esc(passageSubtitle(p))}</h4>`:''}${p.text?.trim()?`<p>${esc(p.text)}</p>`:''}<div class="row"><span class="small">${p.reviews||0} practice sessions</span>${passageAction(p,'btn','Practice')}</div></div>`).join('');const unfiledHeading=!currentFolderId&&items.length?'<div class="group-title">Unfiled passages</div>':'';const content=`${folderCards?`<div class="folder-grid">${folderCards}</div>`:''}${unfiledHeading}${passageCards}`;$('libraryList').innerHTML=content||`<div class="card empty">${currentFolderId?'This folder is empty.':'Add a book folder to get started.'}</div>`}
+function renderPracticeChoose(){if(!current){$('practiceChoose').classList.remove('hidden');$('practiceActive').classList.add('hidden')}$('practiceChoose').innerHTML=passages.map(p=>`<div class="passage"><div class="ref">${esc(passageReference(p))}</div>${passageSubtitle(p)?`<h4>${esc(passageSubtitle(p))}</h4>`:''}${p.text?.trim()?`<p>${esc(p.text)}</p>`:''}${passageAction(p,'btn','Choose passage →')}</div>`).join('')||'<div class="card empty">Add a passage in your library first, then it will appear here.</div>'}
 function startPractice(id){go('practice',currentFolderId,id)}
-function showPractice(id){current=passages.find(p=>p.id===id);if(!current)return;practiceMarked=false;passageWordDisplay=(String(current.text).match(/[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)*/gu)||[]);passageWordTargets=passageWordDisplay.map(normalize);speechMatched=passageWordTargets.map(()=>false);typedWordMatched=passageWordTargets.map(()=>false);speechCursor=0;speechSessionProcessed=0;$('practiceChoose').classList.add('hidden');$('practiceActive').classList.remove('hidden');$('practiceRef').textContent=current.ref;$('practiceTitle').textContent=passageSubtitle(current);$('practiceTitle').classList.toggle('hidden',!passageSubtitle(current));$('practiceText').textContent=current.text;$('hiddenVerse').textContent=current.text;$('wordFeedback').textContent='Words will appear here as you say them in order.';$('typedResult').textContent='';$('speechResult').textContent='Say the next word in the passage to continue.';$('revealBtn').textContent='Hide passage';$('hiddenVerse').classList.remove('hidden');renderTypedWords();setMode('recite')}
+function showPractice(id){current=passages.find(p=>p.id===id);if(!current?.text?.trim()){current=null;renderPracticeChoose();return}practiceMarked=false;passageWordDisplay=(String(current.text).match(/[\p{L}\p{N}]+(?:['\u2019][\p{L}\p{N}]+)*/gu)||[]);passageWordTargets=passageWordDisplay.map(normalize);speechMatched=passageWordTargets.map(()=>false);typedWordMatched=passageWordTargets.map(()=>false);speechCursor=0;speechSessionProcessed=0;$('practiceChoose').classList.add('hidden');$('practiceActive').classList.remove('hidden');$('practiceRef').textContent=passageReference(current);$('practiceTitle').textContent=passageSubtitle(current);$('practiceTitle').classList.toggle('hidden',!passageSubtitle(current));$('practiceText').textContent=current.text;$('hiddenVerse').textContent=current.text;$('wordFeedback').textContent='Words will appear here as you say them in order.';$('typedResult').textContent='';$('speechResult').textContent='Say the next word in the passage to continue.';$('revealBtn').textContent='Hide passage';$('hiddenVerse').classList.remove('hidden');renderTypedWords();setMode('recite')}
 function setMode(m){mode=m;stopSpeech();$('reciteMode').classList.toggle('hidden',m!=='recite');$('typeMode').classList.toggle('hidden',m!=='type');$('hideMode').classList.toggle('hidden',m!=='hide');$('practiceText').classList.add('hidden');$('modePill').textContent=m==='recite'?'SPEAK IT':m==='type'?'TYPE IT':'RECALL IT';if(m==='type')renderTypedWords()}
 function revealToggle(){const v=$('hiddenVerse');v.classList.toggle('hidden');$('revealBtn').textContent=v.classList.contains('hidden')?'Show passage':'Hide passage'}
 function normalize(s){return String(s||'').toLowerCase().replace(/\u2019/g,"'").replace(/[^\p{L}\p{N}\s']/gu,' ').replace(/\s+/g,' ').trim()}
